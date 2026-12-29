@@ -3,6 +3,15 @@
 // =========================================================================
 const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzcfVJRdI75U-64wMcxeqzxfxiyHDFKUvaFkMu2eVJFzrA-8kCyAxMOk6LtbJou1S4dsw/exec";
 
+// Pindah ke V4 bila HP ini sedang login di V4.
+const V4_AKTIF = !!(window.SHOPFLOOR_CONFIG && window.SHOPFLOOR_CONFIG.SUPABASE_URL && window.SHOPFLOOR_CONFIG.SUPABASE_KEY);
+if (V4_AKTIF && localStorage.getItem('v4_akun')) location.replace('v4.html');
+
+// Supaya nama batch/mesin yang berisi tanda < atau " tidak merusak tampilan.
+function esc(teks) {
+  return String(teks == null ? "" : teks).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 let userActive = { nama: "", role: "" };
 let selectedMeta = { batch: "", subbrand: "", mesin: "", noMesin: "", statusSICAktif: "", statusQCAktif: "AWAL", statusMaintAktif: "MULAI" };
 
@@ -101,6 +110,8 @@ function logoutAplikasi() {
 }
 
 window.onload = function() {
+  bersihkanLogLama();
+  if (V4_AKTIF) document.getElementById('link-v4').style.display = 'block';
   const sNama = localStorage.getItem('ss_nama');
   const sRole = localStorage.getItem('ss_role');
   if(sNama && sRole) { userActive.nama = sNama; userActive.role = sRole; muatMasterDropdownDariServer(); }
@@ -122,7 +133,7 @@ function muatMasterDropdownDariServer() {
   fetch(`${WEB_APP_URL}?action=get_master_data&role=${userActive.role}`)
     .then(res => res.json())
     .then(data => {
-      document.getElementById('list-batch-aktif').innerHTML = data.batch_list.map(b => `<option value="${b}"></option>`).join('');
+      document.getElementById('list-batch-aktif').innerHTML = data.batch_list.map(b => `<option value="${esc(b)}"></option>`).join('');
 
       if (userActive.role === 'SPV') {
         document.getElementById('txt-app-subtitle').innerText = "Menu Otoritas Penutupan (Close Out) Batch Selesai.";
@@ -137,24 +148,24 @@ function muatMasterDropdownDariServer() {
         document.getElementById('block-spv-resume-view').style.display = 'none';
         document.getElementById('btn-gate-spv-close').style.display = 'none';
 
-        document.getElementById('list-subbrand-aktif').innerHTML = data.subbrand_list.map(s => `<option value="${s}"></option>`).join('');
+        document.getElementById('list-subbrand-aktif').innerHTML = data.subbrand_list.map(s => `<option value="${esc(s)}"></option>`).join('');
         
         const uniqueMesinList = [...new Set(data.mesin_list[userActive.role])];
-        document.getElementById('list-mesin-universal').innerHTML = uniqueMesinList.map(m => `<option value="${m}"></option>`).join('');
+        document.getElementById('list-mesin-universal').innerHTML = uniqueMesinList.map(m => `<option value="${esc(m)}"></option>`).join('');
         
         document.getElementById('block-mixing-generator').style.display = (userActive.role === 'SIC') ? 'block' : 'none';
         document.getElementById('block-oee-extra-filter').style.display = (userActive.role === 'OEE') ? 'block' : 'none';
         
         if(userActive.role === 'OEE') {
-          document.getElementById('oee-spv').innerHTML = data.spv_list.map(s => `<option value="${s}">${s}</option>`).join('');
-          document.getElementById('oee-area').innerHTML = data.area_list.map(a => `<option value="${a}">${a}</option>`).join('');
-          document.getElementById('list-varian-oee').innerHTML = data.varian_list.map(v => `<option value="${v}"></option>`).join('');
+          document.getElementById('oee-spv').innerHTML = data.spv_list.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+          document.getElementById('oee-area').innerHTML = data.area_list.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+          document.getElementById('list-varian-oee').innerHTML = data.varian_list.map(v => `<option value="${esc(v)}"></option>`).join('');
           document.getElementById('oee-varian').value = ""; 
         }
 
         if(userActive.role === 'MAINTENANCE') {
           document.getElementById('block-brand-and-machine-selectors').style.display = 'none';
-          document.getElementById('list-mesin-maintenance').innerHTML = uniqueMesinList.map(m => `<option value="${m}"></option>`).join('');
+          document.getElementById('list-mesin-maintenance').innerHTML = uniqueMesinList.map(m => `<option value="${esc(m)}"></option>`).join('');
         } else {
           document.getElementById('block-brand-and-machine-selectors').style.display = 'block';
         }
@@ -203,7 +214,7 @@ function generateBatchBaru() {
   if(!bBaru) return;
   
   const dl = document.getElementById('list-batch-aktif');
-  dl.innerHTML = `<option value="${bBaru}"></option>` + dl.innerHTML;
+  dl.innerHTML = `<option value="${esc(bBaru)}"></option>` + dl.innerHTML;
   document.getElementById('select-batch').value = bBaru;
   document.getElementById('input-batch-baru').value = "";
   evaluasiKondisiTampilanUniversal();
@@ -325,6 +336,8 @@ function kirimDataKeSpreadsheetServer() {
   }
 
   let payload = { action: "submit_form", timestamp: new Date().toLocaleString("id-ID"), operator: userActive.nama, role: userActive.role, metadata: { batch: finalBatchNumber, subbrand: selectedMeta.subbrand, mesin: selectedMeta.mesin, noMesin: selectedMeta.noMesin, statusSICAktif: selectedMeta.statusSICAktif }, form_data: {} };
+  // Tanpa ini kolom status di LOG_DOWNTIME tidak pernah terisi.
+  if (userActive.role === 'MAINTENANCE') payload.metadata.statusMaintAktif = selectedMeta.statusMaintAktif;
 
   if(userActive.role === 'SIC') {
     valOut = document.getElementById('sic-output').value || "0";
@@ -389,7 +402,9 @@ function kirimDataKeSpreadsheetServer() {
     catatKeHistoryLogLokal(finalBatchNumber, selectedMeta.mesin, selectedMeta.noMesin, labelStatusLog, valOut, infoLogStr);
     alert("🚀 Sukses! Data berhasil dikirim ke Google Sheets.");
     
-    document.getElementById('sic-output').value = "";
+    // Kosongkan isian agar angka lama tidak ikut terkirim di laporan berikutnya.
+    ['sic-output', 'sic-alasan', 'qc-alasan', 'oee-jam-mulai', 'oee-jam-selesai', 'oee-istirahat', 'oee-capaian',
+     'oee-mp', 'oee-rusak', 'oee-alasan-rusak', 'oee-varian'].forEach(id => { document.getElementById(id).value = ""; });
     document.getElementById('qc-reject').value = "";
     document.getElementById('qc-repro').value = "";
     document.getElementById('maint-search-mesin').value = "";
@@ -427,11 +442,47 @@ function eksekusiLockCloseOutSPVServer() {
   }
 }
 
+// Data dikirim sebagai teks biasa supaya balasan server bisa dibaca. Sebelumnya (mode "no-cors")
+// pesan "Sukses" tetap muncul walaupun server gagal menyimpan.
+let sedangMengirim = false;
+let kirimanGagalTerakhir = null;
+
+function buatIdKiriman() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+
 function postDataKeServer(payload, successCallback) {
+  if (sedangMengirim) return; // tombol ditekan dua kali
   if (!navigator.onLine) { alert("Sinyal Terputus! Periksa koneksi internet."); return; }
-  fetch(WEB_APP_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
-    .then(() => { successCallback(); })
-    .catch(err => { alert("⚠️ Server sibuk. Mohon coba beberapa saat lagi."); });
+
+  // Data yang sama dikirim ulang setelah gagal memakai nomor yang sama, sehingga server tidak mencatat dua kali.
+  const sidik = JSON.stringify({ ...payload, timestamp: "" });
+  if (kirimanGagalTerakhir && kirimanGagalTerakhir.sidik === sidik) payload = kirimanGagalTerakhir.payload;
+  else payload.id = buatIdKiriman();
+
+  aturStatusMengirim(true);
+  fetch(WEB_APP_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) })
+    .then(res => res.json())
+    .then(hasil => {
+      if (!hasil || !hasil.success) throw new Error((hasil && hasil.pesan) || "Server menolak data");
+      kirimanGagalTerakhir = null;
+      aturStatusMengirim(false);
+      successCallback();
+    })
+    .catch(err => {
+      if (!sedangMengirim) { console.error(err); return; } // data sudah tersimpan, hanya tampilan yang gagal
+      kirimanGagalTerakhir = { sidik: sidik, payload: payload };
+      aturStatusMengirim(false);
+      alert("⚠️ Data BELUM dipastikan tersimpan. Isian Anda masih ada, silakan tekan Kirim sekali lagi.");
+    });
+}
+
+function aturStatusMengirim(aktif) {
+  sedangMengirim = aktif;
+  document.querySelectorAll('#sec-form button, #sec-filter button').forEach(b => { b.disabled = aktif; });
+  const tombol = document.getElementById('btn-kirim');
+  tombol.innerText = aktif ? "⏳ Mengirim..." : "🚀 Kirim Data Ke Server";
 }
 
 // =========================================================================
@@ -459,6 +510,7 @@ function catatKeHistoryLogLokal(batch, mesin, noMesin, status, out, customInfo) 
 
   // 🚀 PERBAIKAN STRUKTUR: Tambahkan properti 'outputPcs' khusus agar tersimpan bersih berupa angka + Pcs
   logs.unshift({ 
+    ts: Date.now(),
     jam: jamSkrg, 
     batch: batch,
     noBatch: batch,
@@ -479,6 +531,17 @@ function catatKeHistoryLogLokal(batch, mesin, noMesin, status, out, customInfo) 
 // =========================================================================
 // 📊 5. RENDERING VISUAL TABEL LOG RIWAYAT (DIVERSIFIKASI LAYOUT)
 // =========================================================================
+function gambarHeadProduksi(headTabel, jumlahKolom) {
+  let kolom = "";
+  for (let i = 1; i <= jumlahKolom; i++) kolom += `<th style="text-align:center; font-size:11px; padding:6px 2px;">${i}</th>`;
+  headTabel.innerHTML = `
+    <tr>
+      <th style="font-size:11px; padding:6px 2px;">No Batch / Mesin</th>
+      ${kolom}
+      <th style="text-align:center; font-size:11px; padding:6px 2px; background:#e6f7ff; color:#0050b3;">OEE</th>
+    </tr>`;
+}
+
 function renderHistoryTable() {
   const tBody = document.getElementById('history-table-body');
   const logs = JSON.parse(localStorage.getItem('ss_table_logs')) || [];
@@ -545,8 +608,8 @@ function renderHistoryTable() {
         : `<span class="status-badge" style="background:#bfbfbf; display:block; padding:4px 0; font-size:10px; color:#fff; border-radius:4px;">Belum</span>`;
 
       return `<tr>
-        <td style="font-weight:600; vertical-align:middle; padding:10px 4px;">${g.noBatch}</td>
-        <td style="color:#262626; font-size:11px; vertical-align:middle; padding:10px 4px; font-weight:500;">${g.mesinLine}</td>
+        <td style="font-weight:600; vertical-align:middle; padding:10px 4px;">${esc(g.noBatch)}</td>
+        <td style="color:#262626; font-size:11px; vertical-align:middle; padding:10px 4px; font-weight:500;">${esc(g.mesinLine)}</td>
         <td style="text-align:center; vertical-align:middle; padding:10px 4px;">${badgeAwal}</td>
         <td style="text-align:center; vertical-align:middle; padding:10px 4px;">${badgeAkhir}</td>
       </tr>`;
@@ -559,20 +622,7 @@ function renderHistoryTable() {
   // =========================================================================
   if (userActive && (userActive.role === 'SIC' || userActive.role === 'OEE')) {
     if (headTabel) {
-      headTabel.innerHTML = `
-        <tr>
-          <th style="font-size:11px; padding:6px 2px;">No Batch / Mesin</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px;">1</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px;">2</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px;">3</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px;">4</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px;">5</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px;">6</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px;">7</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px;">8</th>
-          <th style="text-align:center; font-size:11px; padding:6px 2px; background:#e6f7ff; color:#0050b3;">OEE</th>
-        </tr>
-      `;
+      gambarHeadProduksi(headTabel, 8);
     }
 
     // Filter log data khusus untuk operator aktif saat ini
@@ -617,12 +667,16 @@ function renderHistoryTable() {
       }
     }
     const arrMatriks = Object.values(matriksData).reverse(); // Batch terbaru berada paling atas
+
+    // Minimal 8 kolom, bertambah bila ada pekerjaan yang lebih dari 8 kali input.
+    const jumlahKolom = Math.max(8, ...arrMatriks.map(r => r.cycles.length));
+    if (headTabel) gambarHeadProduksi(headTabel, jumlahKolom);
     
     tBody.innerHTML = arrMatriks.map(row => {
       let tdCyclesHtml = "";
       
       // Menggambar Kolom Siklus Jam 1 sampai 8
-      for (let slot = 0; slot < 8; slot++) {
+      for (let slot = 0; slot < jumlahKolom; slot++) {
         const itemLog = row.cycles[slot];
         
         if (itemLog) {
@@ -631,7 +685,7 @@ function renderHistoryTable() {
           
           tdCyclesHtml += `
             <td style="text-align:center; vertical-align:middle; padding:4px 2px; background:#f6ffed; border:1px solid #b7eb8f;">
-              <div style="font-size:11px; font-weight:700; color:#389e0d;">${infoOutput}</div>
+              <div style="font-size:11px; font-weight:700; color:#389e0d;">${esc(infoOutput)}</div>
               <div style="font-size:9px; color:#73d13d; margin-top:2px;">${itemLog.jam}</div>
             </td>
           `;
@@ -655,7 +709,7 @@ function renderHistoryTable() {
       if (row.oeeData) {
         tdOeeHtml = `
           <td style="text-align:center; vertical-align:middle; padding:4px 2px; background:#e6f7ff; border:1px solid #91d5ff;">
-            <div style="font-size:11px; font-weight:700; color:#0050b3;">${row.oeeData.total}</div>
+            <div style="font-size:11px; font-weight:700; color:#0050b3;">${esc(row.oeeData.total)}</div>
             <div style="font-size:9px; color:#40a9ff; margin-top:2px;">${row.oeeData.jam}</div>
           </td>
         `;
@@ -675,8 +729,8 @@ function renderHistoryTable() {
       return `
         <tr>
           <td style="padding:6px 4px; vertical-align:middle;">
-            <div style="font-weight:700; font-size:11px; color:#262626;">${row.batch}</div>
-            <div style="font-size:9px; color:#8c8c8c; margin-top:2px;">${row.mesin}</div>
+            <div style="font-weight:700; font-size:11px; color:#262626;">${esc(row.batch)}</div>
+            <div style="font-size:9px; color:#8c8c8c; margin-top:2px;">${esc(row.mesin)}</div>
           </td>
           ${tdCyclesHtml}
           ${tdOeeHtml}
@@ -714,15 +768,26 @@ function renderHistoryTable() {
 
     return `<tr>
       <td style="padding:8px 4px;">${l.jam}</td>
-      <td style="font-weight:600; padding:8px 4px;">${l.noBatch || l.batch}</td>
-      <td style="padding:8px 4px;">${l.mesinLine || l.mesin_no || "—"}</td>
-      <td style="color:#666; font-size:10px; padding:8px 4px;">${l.info}</td>
+      <td style="font-weight:600; padding:8px 4px;">${esc(l.noBatch || l.batch)}</td>
+      <td style="padding:8px 4px;">${esc(l.mesinLine || l.mesin_no || "—")}</td>
+      <td style="color:#666; font-size:10px; padding:8px 4px;">${esc(l.info)}</td>
       <td style="text-align:center; padding:8px 4px;"><span class="status-badge" style="background:${colorBadge}; color:#fff; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:700;">${l.status}</span></td>
     </tr>`;
   }).join('');
 }
 
-function clearHistoryLokal() { localStorage.removeItem('ss_table_logs'); renderHistoryTable(); }
+// Log di HP yang lebih tua dari 3 hari dibuang (data di server tidak terpengaruh).
+function bersihkanLogLama() {
+  const batas = Date.now() - 3 * 24 * 60 * 60 * 1000;
+  let logs = [];
+  try { logs = JSON.parse(localStorage.getItem('ss_table_logs')) || []; } catch (e) { logs = []; }
+  logs.forEach(l => { if (!l.ts) l.ts = Date.now(); });
+  localStorage.setItem('ss_table_logs', JSON.stringify(logs.filter(l => l.ts > batas)));
+}
+
+function clearHistoryLokal() {
+  if (!confirm("Hapus riwayat di HP ini? Data yang sudah terkirim ke server tidak ikut terhapus.")) return;
+  localStorage.removeItem('ss_table_logs'); renderHistoryTable(); }
 
 // =========================================================================
 // 🔄 AUTO-REFRESH & VALIDASI DATA KARYAWAN SAAT BROWSER DIBUKA KEMBALI
@@ -762,7 +827,10 @@ document.addEventListener("visibilitychange", function () {
     }
 
     // Jika yang login adalah user asli (Bukan trial), cukup segarkan master data dari server
-    if (typeof muatMasterDropdownDariServer === "function" && userActive.nama) {
+    // Jangan muat ulang bila operator sedang mengisi, karena isiannya akan terhapus.
+    const filterTerbuka = document.getElementById('sec-filter').style.display === 'block';
+    const sudahDiisi = ['select-batch', 'select-subbrand', 'select-mesin', 'select-no-mesin'].some(id => document.getElementById(id).value.trim());
+    if (userActive.nama && userActive.role && filterTerbuka && !sudahDiisi && !sedangMengirim) {
       muatMasterDropdownDariServer();
     }
   }
