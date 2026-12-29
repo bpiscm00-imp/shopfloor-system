@@ -23,6 +23,7 @@
     <input type="password" id="input-pin" inputmode="numeric" pattern="[0-9]*" placeholder="Ketik PIN Anda..." onkeyup="cekPINPanjangKarakter()" />
     <button id="btn-login-submit" class="btn btn-primary" style="margin-top: 10px;" onclick="verifikasiPINKeBackend()">Verifikasi & Masuk ➔</button>
     <p id="txt-login-loading" style="font-size: 12px; color: #1890ff; text-align: center; margin-top: 10px; display: none; font-weight: 600;">🔄 Menghubungi server, mohon tunggu...</p>
+    <a id="link-v4" href="v4.html" style="display:none; text-align:center; margin-top:18px; font-size:13px; font-weight:600; color:#1890ff;">Peserta uji coba V4? Masuk di sini ➔</a>
   </div>
 
   <!-- =========================================================================
@@ -130,7 +131,7 @@
     <!-- TIM SIC FORM -->
     <div id="form-sic" style="display: none;">
       <h3 id="txt-status-sic-badge" style="margin-bottom: 12px; font-size:14px; color:#1890ff;">Status: SEDANG PROSES</h3>
-      <label for="sic-output">Jumlah Output Kumulatif Jam Ini (Pcs):</label>
+      <label for="sic-output">Jumlah Output 1 Jam Ini (bukan total, Pcs / Kg):</label>
       <input type="number" id="sic-output" placeholder="0" min="0" />
       <label for="sic-alasan">Alasan Khusus (Jika ada kondisi tertentu):</label>
       <textarea id="sic-alasan" rows="3" placeholder="Ketik alasan khusus fisis lapangan..."></textarea>
@@ -206,7 +207,7 @@
     </div>
 
     <!-- SUBMIT ACTIONS -->
-    <button class="btn btn-success" style="margin-top: 15px;" onclick="kirimDataKeSpreadsheetServer()">🚀 Kirim Data Ke Server</button>
+    <button id="btn-kirim" class="btn btn-success" style="margin-top: 15px;" onclick="kirimDataKeSpreadsheetServer()">🚀 Kirim Data Ke Server</button>
     <button class="btn" style="background:#f0f0f0; color:#333; margin-top: 8px; font-size:12px;" onclick="kembaliKeFilter()">⬅ Kembali</button>
   </div>
 
@@ -237,6 +238,7 @@
 </div>
 
 <!-- HUBUNGKAN KE FILE JAVASCRIPT EKSTERNAL -->
-<script src="script.js"></script>
+<script src="js/config.js"></script>
+<script src="js/app-v3.js"></script>
 </body>
 </html>

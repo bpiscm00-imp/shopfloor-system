@@ -1,0 +1,30 @@
+# Panduan pemasangan Shopfloor V4 (tahap 1)
+
+Urutan ini penting. V3 tetap berjalan seperti biasa sampai langkah 5 selesai.
+
+## A. Perbaikan V3
+1. **Apps Script lebih dulu.** Simpan salinan `Code.gs` yang sekarang, tempel isi `apps-script/Code.gs`, lalu
+   **Deploy > Manage deployments > Edit > New version**. Jangan membuat deployment baru, karena alamatnya akan berubah.
+2. Setelah itu baru gabungkan branch ini ke `main`. Kirim satu isian SIC, QC, dan OEE dari HP, lalu cocokkan dengan Sheets.
+
+## B. Database V4 (Supabase > SQL Editor)
+3. Jalankan berurutan, masing-masing sekali: `supabase/01_skema_v4.sql`, `02_fungsi_v4.sql`, `03_mesin.sql`,
+   lalu `04_master_barang.sql` (dikirim terpisah, tidak disimpan di repo publik).
+4. Daftarkan peserta uji coba. PIN V4 harus 6 angka. Jangan simpan perintah ini di repo.
+   ```sql
+   select rahasia.tambah_karyawan('Nama', 'OPERATOR', '......');  -- OPERATOR, QC, atau SPV
+   select rahasia.ganti_pin(1, '......');                          -- 1 = id di m_karyawan
+   update m_karyawan set aktif = false where id = 1;               -- menonaktifkan
+   ```
+
+## C. Mengaktifkan V4
+5. Isi `SUPABASE_URL` dan `SUPABASE_KEY` di `js/config.js`. Pakai **publishable key** saja, jangan secret key.
+   Tautan "Peserta uji coba V4" lalu muncul di halaman login.
+
+Untuk mematikan V4, kosongkan lagi dua nilai itu.
+
+## Aturan selama uji coba
+- Satu orang memakai satu versi saja dalam satu shift.
+- QC hanya melihat pekerjaan yang dimulai di V4.
+- Penimbangan dan Maintenance tetap di V3 (belum ada di tahap 1).
+- Data V4 belum masuk ke dashboard.
