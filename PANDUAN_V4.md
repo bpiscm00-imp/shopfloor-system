@@ -8,8 +8,8 @@ Urutan ini penting. V3 tetap berjalan seperti biasa sampai langkah 5 selesai.
 2. Setelah itu baru gabungkan branch ini ke `main`. Kirim satu isian SIC, QC, dan OEE dari HP, lalu cocokkan dengan Sheets.
 
 ## B. Database V4 (Supabase > SQL Editor)
-3. Jalankan berurutan, masing-masing sekali: `supabase/01_skema_v4.sql`, `02_fungsi_v4.sql`, `03_mesin.sql`,
-   lalu `04_master_barang.sql` (dikirim terpisah, tidak disimpan di repo publik).
+3. **Sudah dijalankan pada 29 Desember 2026, jangan diulang.** Isinya: `supabase/01_skema_v4.sql`,
+   `02_fungsi_v4.sql`, `03_mesin.sql`, dan `04_master_barang.sql` (tidak disimpan di repo publik).
 4. Daftarkan peserta uji coba. PIN V4 harus 6 angka. Jangan simpan perintah ini di repo.
    ```sql
    select rahasia.tambah_karyawan('Nama', 'OPERATOR', '......');  -- OPERATOR, QC, atau SPV
