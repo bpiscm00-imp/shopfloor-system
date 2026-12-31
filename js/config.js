@@ -7,6 +7,6 @@
 // karena siapa pun yang membuka halaman ini bisa melihat isinya.
 // =========================================================================
 window.SHOPFLOOR_CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_KEY: ""
+  SUPABASE_URL: "https://meotxmfouyehtqfudoev.supabase.co",
+  SUPABASE_KEY: "sb_publishable_6L_GRT095zljLXt_OC_Qjg_xN3gdt7_"
 };
