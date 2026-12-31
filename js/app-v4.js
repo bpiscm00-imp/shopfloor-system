@@ -353,6 +353,7 @@ function simpanHasil() {
   if (!$('h-spv').value && master.spv.length) return beriTahu('Pilih SPV.');
   const m = waktuDekat($('h-mulai').value, s.mulai); let e = waktuDekat($('h-selesai').value, m); while (e < m) e += 864e5;
   if (e - m > 16 * 3600e3) return beriTahu('Jam selesai lebih awal dari jam mulai. Periksa kembali.');
+  if (ist && ist * 60000 >= e - m) return beriTahu('Istirahat lebih lama dari waktu kerja. Periksa kembali.');
   catat('hasil', { sesi_id: s.id, jam_mulai: new Date(m).toISOString(), jam_selesai: new Date(e).toISOString(), istirahat: ist, total, mp, spv_id: Number($('h-spv').value) || null, rusak, alasan_rusak: $('h-alasan').value.trim(), catatan_selisih: $('blok-selisih').hidden ? '' : $('h-catatan').value.trim() });
   buka('sesi', { id: s.id }); beriTahu(total ? 'Hasil tersimpan' : 'Total 0: pekerjaan tetap berstatus hasil belum diisi');
 }
@@ -383,6 +384,7 @@ function simpanQC() {
   const r = bacaAngka($('q-reject').value), p = bacaAngka($('q-repro').value), c = $('q-catatan').value.trim(), cacat = $('q-cacat') ? Number($('q-cacat').value) || null : null;
   if (Number.isNaN(r) || Number.isNaN(p)) return beriTahu('Reject dan reproses harus angka.');
   if ((r || p) && !c && !cacat) return beriTahu('Tulis penyebab reject atau reproses.');
+  if (cacat && !c && (master.cacat.find(x => x.id === cacat) || {}).nama === 'Lainnya') return beriTahu('Jenis cacat "Lainnya" perlu dijelaskan di catatan.');
   catat('qc', { sesi_id: form.sesi_id, qc_id: form.qc_id, waktu: form.waktu, status: form.status, reject: r || 0, reproses: p || 0, cacat_id: cacat, catatan: c });
   tutupLembar(); gambar(); beriTahu('Tersimpan');
 }
