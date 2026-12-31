@@ -163,11 +163,14 @@ begin
 end $$;
 
 -- Hitung ulang total, selisih, dan status setelah ada perubahan.
+-- Mesin Kg (Mixing, TR, Hammer): output tiap jam adalah berat batch yang sama, jadi dipakai angka terakhir, bukan jumlah.
 create or replace function rahasia.hitung_ulang(p_sesi uuid) returns void
 language plpgsql set search_path = '' as $$
 declare v_jam numeric; v_batch uuid; v_selesai timestamptz;
 begin
-  select coalesce(sum(output),0), max(waktu) filter (where status='SELESAI') into v_jam, v_selesai
+  select case when (select m.satuan from public.p_sesi s join public.m_mesin m on m.id=s.mesin_id where s.id=p_sesi) = 'Kg'
+      then coalesce((array_agg(output order by waktu desc, diterima_pada desc) filter (where output>0))[1],0)
+      else coalesce(sum(output),0) end, max(waktu) filter (where status='SELESAI') into v_jam, v_selesai
     from public.p_log_jam where sesi_id = p_sesi and not dihapus;
   update public.p_hasil set total_per_jam = v_jam,
     selisih_persen = case when greatest(v_jam,total_output)=0 then null
@@ -182,10 +185,12 @@ begin
   perform rahasia.jumlah_batch(v_batch);
 end $$;
 
+-- Batch Kg yang dikerjakan beberapa shift tetap satu berat: dipakai hasil pekerjaan terakhir.
 create or replace function rahasia.jumlah_batch(p_batch uuid) returns void
 language sql set search_path = '' as $$
-  update public.b_batch b set jumlah = coalesce((select sum(h.total_output) from public.p_hasil h
-    join public.p_sesi s on s.id=h.sesi_id where s.batch_id=b.id and s.status<>'BATAL'),0) where b.id = p_batch
+  update public.b_batch b set jumlah = coalesce((select case when b.satuan='Kg'
+      then (array_agg(h.total_output order by s.mulai desc) filter (where h.total_output>0))[1] else sum(h.total_output) end
+    from public.p_hasil h join public.p_sesi s on s.id=h.sesi_id where s.batch_id=b.id and s.status<>'BATAL'),0) where b.id = p_batch
 $$;
 
 create or replace function rahasia.simpan_pakai(p_sesi uuid, d jsonb) returns void

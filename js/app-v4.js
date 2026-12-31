@@ -150,7 +150,9 @@ function terapkan(asal, o) {
 }
 const data = () => milikSaya().filter(o => !o.galat).reduce(terapkan, dataServer);
 const cariSesi = id => (data().sesi || []).find(s => s.id === id);
-const totalJam = s => s.log.reduce((n, l) => n + Number(l.output || 0), 0);
+// Mesin Kg (Mixing, TR, Hammer): angka tiap jam adalah berat batch yang sama, jadi dipakai angka terakhir, bukan dijumlahkan.
+const beratTetap = s => mesin(s.mesin_id).satuan === 'Kg';
+const totalJam = s => beratTetap(s) ? Number((s.log.filter(l => Number(l.output) > 0).pop() || {}).output || 0) : s.log.reduce((n, l) => n + Number(l.output || 0), 0);
 
 // ---------- Kepala dan status kiriman ----------
 function gambarStatus() {
@@ -210,7 +212,7 @@ function kartuSesi(s) {
   const telat = s.status === 'BERJALAN' && !s.tutup && menit >= MENIT_PENGINGAT;
   return `<button class="kartu" data-aksi="buka-sesi" data-id="${esc(s.id)}"><span class="atas"><b>${esc(s.item_nama)}</b><span class="cap ${cap[0]}">${cap[1]}</span></span>
     <span class="redup">${esc(s.no_batch)} · ${esc(namaMesin(s.mesin_id))} · Shift ${s.shift}, ${tanggalPendek(s.tanggal)}</span><br>
-    <span class="redup">Total per jam: <b>${angka(totalJam(s))} ${esc(mesin(s.mesin_id).satuan)}</b></span>
+    <span class="redup">${beratTetap(s) ? 'Berat batch' : 'Total per jam'}: <b>${angka(totalJam(s))} ${esc(mesin(s.mesin_id).satuan)}</b></span>
     ${telat ? `<span class="catatan" style="display:block;margin:10px 0 0">Terakhir diisi ${Math.floor(menit / 60)} jam ${menit % 60} menit lalu</span>` : ''}</button>`;
 }
 function layarBeranda() {
@@ -282,11 +284,11 @@ function layarSesi() {
   $('layar').innerHTML = `<button class="tautan" data-aksi="beranda">‹ Daftar pekerjaan</button><h1>${esc(s.item_nama)}</h1>
     <p class="redup">${esc(s.no_batch)} · ${esc(namaMesin(s.mesin_id))} · Shift ${s.shift}, ${tanggalPendek(s.tanggal)}</p>
     ${s.tutup ? '<div class="catatan">Batch ini sudah ditutup SPV dan tidak bisa diubah.</div>' : ''}
-    <div class="angka"><div><small>Mulai</small><b>${jam(s.mulai)}</b></div><div><small>Total per jam</small><b>${angka(t)}</b></div><div><small>Hasil akhir</small><b>${h ? angka(h.total_output) : '-'}</b></div></div>
-    ${jalan ? `<button class="tombol utama" data-aksi="isi-log" data-id="SEDANG PROSES">Isi output jam ini</button>
+    <div class="angka"><div><small>Mulai</small><b>${jam(s.mulai)}</b></div><div><small>${beratTetap(s) ? 'Berat batch' : 'Total per jam'}</small><b>${angka(t)}</b></div><div><small>Hasil akhir</small><b>${h ? angka(h.total_output) : '-'}</b></div></div>
+    ${jalan ? `<button class="tombol utama" data-aksi="isi-log" data-id="SEDANG PROSES">${beratTetap(s) ? 'Isi catatan jam ini' : 'Isi output jam ini'}</button>
       <div class="baris" style="margin-top:10px"><button class="tombol" data-aksi="isi-log" data-id="ISTIRAHAT">Istirahat</button><button class="tombol" data-aksi="isi-log" data-id="SANITASI">Sanitasi</button></div>
       <button class="tombol" style="margin-top:10px" data-aksi="isi-log" data-id="SELESAI">Selesai</button>` : ''}
-    ${s.status !== 'BERJALAN' ? `${s.status === 'HASIL_BELUM' ? '<div class="catatan">Hasil belum diisi.</div>' : p > BATAS_SELISIH ? `<div class="catatan">Hasil akhir berbeda ${p.toFixed(1).replace('.', ',')}% dari total per jam (batas ${BATAS_SELISIH}%). Periksa kembali angkanya.</div>` : '<div class="catatan baik">Hasil akhir sesuai dengan total per jam.</div>'}
+    ${s.status !== 'BERJALAN' ? `${s.status === 'HASIL_BELUM' ? '<div class="catatan">Hasil belum diisi.</div>' : p > BATAS_SELISIH ? `<div class="catatan">Hasil akhir berbeda ${p.toFixed(1).replace('.', ',')}% dari ${beratTetap(s) ? 'berat batch' : 'total per jam'} (batas ${BATAS_SELISIH}%). Periksa kembali angkanya.</div>` : `<div class="catatan baik">Hasil akhir sesuai dengan ${beratTetap(s) ? 'berat batch' : 'total per jam'}.</div>`}
       ${boleh ? `<button class="tombol ${s.status === 'HASIL_BELUM' ? 'utama' : ''}" data-aksi="isi-hasil">${h ? 'Ubah hasil akhir' : 'Isi hasil akhir'}</button>` : ''}` : ''}
     <h2>Catatan per jam (${esc(sat)})${boleh ? ' · tekan untuk mengubah' : ''}</h2><div class="jam">${s.log.map(l => {
       const henti = l.status === 'ISTIRAHAT' || l.status === 'SANITASI', awal = l.status === 'MULAI'; if (!henti && !awal) ke++;
@@ -295,9 +297,9 @@ function layarSesi() {
     ${boleh ? '<h2>Lainnya</h2><div class="baris"><button class="tombol" data-aksi="ubah-sesi">Ubah data</button><button class="tombol bahaya" data-aksi="batal-sesi">Batalkan</button></div>' : ''}`;
 }
 function lembarLog(status, log) {
-  const s = cariSesi(tampilan.id), henti = status === 'ISTIRAHAT' || status === 'SANITASI', nama = { 'SEDANG PROSES': 'Output jam ini', ISTIRAHAT: 'Istirahat', SANITASI: 'Sanitasi', SELESAI: 'Selesai' }[status];
+  const s = cariSesi(tampilan.id), henti = status === 'ISTIRAHAT' || status === 'SANITASI', tetap = beratTetap(s), isi = log ? log.output : tetap ? totalJam(s) || '' : '', nama = { 'SEDANG PROSES': tetap ? 'Catatan jam ini' : 'Output jam ini', ISTIRAHAT: 'Istirahat', SANITASI: 'Sanitasi', SELESAI: 'Selesai' }[status];
   lembar(`<h3>${log ? 'Ubah catatan ' + jam(log.waktu) : nama}</h3>
-    ${henti ? '' : `<label for="output">${status === 'SELESAI' ? 'Output jam terakhir' : 'Output'} (${esc(mesin(s.mesin_id).satuan)}) <small>hanya untuk jam ini, bukan total</small></label><input id="output" class="besar" type="text" inputmode="decimal" autocomplete="off" value="${log ? esc(String(log.output).replace('.', ',')) : ''}" placeholder="0">`}
+    ${henti ? '' : `<label for="output">${tetap ? 'Berat batch' : status === 'SELESAI' ? 'Output jam terakhir' : 'Output'} (${esc(mesin(s.mesin_id).satuan)}) <small>${tetap ? 'berat yang sedang diproses, tidak dijumlahkan' : 'hanya untuk jam ini, bukan total'}</small></label><input id="output" class="besar" type="text" inputmode="decimal" autocomplete="off" value="${esc(String(isi).replace('.', ','))}" placeholder="0">`}
     <label for="alasan">Keterangan <small>(boleh kosong)</small></label><textarea id="alasan">${log ? esc(log.alasan || '') : ''}</textarea>
     <button class="tombol utama" data-aksi="simpan-log" data-id="${esc(status)}" data-log="${log ? esc(log.id) : ''}">Simpan</button>${log ? `<button class="tombol bahaya" data-aksi="hapus-log" data-id="${esc(log.id)}">Hapus catatan ini</button>` : ''}
     <button class="tombol" data-aksi="tutup">Kembali</button>`); if ($('output')) $('output').focus();
@@ -316,7 +318,7 @@ function simpanLog(status, logId) {
   if (logId) catat('ubah_log', { ...isi, log_id: logId });
   else {
     const akhir = s.log[s.log.length - 1];
-    if (!henti && n && akhir && Number(akhir.output) === n && Date.now() - new Date(akhir.waktu) < 120000 && !confirm('Angka yang sama baru saja disimpan. Simpan lagi?')) return;
+    if (!henti && !beratTetap(s) && n && akhir && Number(akhir.output) === n && Date.now() - new Date(akhir.waktu) < 120000 && !confirm('Angka yang sama baru saja disimpan. Simpan lagi?')) return;
     catat('log', { ...isi, log_id: uuid(), waktu: new Date().toISOString(), status });
   }
   if (status === 'SELESAI' && !logId) return bukaHasil(s.id);
@@ -329,7 +331,7 @@ function layarHasil() {
   const s = cariSesi(tampilan.id); if (!s) return buka('beranda');
   const h = s.hasil || {}, sat = mesin(s.mesin_id).satuan, akhir = s.log.filter(l => l.status === 'SELESAI').pop(), v = (x, b = '') => esc(x == null ? b : String(x).replace('.', ','));
   $('layar').innerHTML = `<h1>Hasil akhir</h1><p class="redup">${esc(s.item_nama)} · ${esc(s.no_batch)}</p>
-    <label for="h-total">Total hasil 1 shift (${esc(sat)})</label><input id="h-total" class="besar" type="text" inputmode="decimal" autocomplete="off" value="${v(h.total_output)}" placeholder="0">
+    <label for="h-total">${beratTetap(s) ? 'Berat hasil akhir' : 'Total hasil 1 shift'} (${esc(sat)})</label><input id="h-total" class="besar" type="text" inputmode="decimal" autocomplete="off" value="${v(h.total_output)}" placeholder="0">
     <div id="info-selisih"></div><div id="blok-selisih" hidden><label for="h-catatan">Penyebab selisih <small>(boleh kosong)</small></label><input id="h-catatan" value="${esc(h.catatan_selisih || '')}"></div>
     <div class="baris"><div><label for="h-mulai">Jam mulai</label><input id="h-mulai" type="time" value="${jam(h.jam_mulai || s.mulai)}"></div><div><label for="h-selesai">Jam selesai</label><input id="h-selesai" type="time" value="${jam(h.jam_selesai || (akhir ? akhir.waktu : new Date()))}"></div></div>
     <div class="baris"><div><label for="h-istirahat">Istirahat (menit)</label><input id="h-istirahat" type="text" inputmode="numeric" value="${v(h.menit_istirahat)}" placeholder="0"></div><div><label for="h-mp">Jumlah orang</label><input id="h-mp" type="text" inputmode="numeric" value="${v(h.jumlah_mp)}" placeholder="0"></div></div>
@@ -340,7 +342,7 @@ function layarHasil() {
 }
 function cekSelisih() {
   const s = cariSesi(tampilan.id), t = totalJam(s), n = bacaAngka($('h-total').value), sat = esc(mesin(s.mesin_id).satuan), p = n ? selisih(t, n) : null, lebih = p > BATAS_SELISIH;
-  $('info-selisih').innerHTML = `<div class="catatan ${n && !lebih ? 'baik' : ''}">Total dari catatan per jam: <b>${angka(t)} ${sat}</b>${n ? (lebih ? `. Berbeda ${p.toFixed(1).replace('.', ',')}%, periksa kembali.` : '. Sesuai.') : ''}</div>`;
+  $('info-selisih').innerHTML = `<div class="catatan ${n && !lebih ? 'baik' : ''}">${beratTetap(s) ? 'Berat batch di catatan' : 'Total dari catatan'} per jam: <b>${angka(t)} ${sat}</b>${n ? (lebih ? `. Berbeda ${p.toFixed(1).replace('.', ',')}%, periksa kembali.` : '. Sesuai.') : ''}</div>`;
   $('blok-selisih').hidden = !lebih;
 }
 // Jam diketik tanpa tanggal, jadi tanggalnya dicari yang terdekat dengan jam mulai pekerjaan.
@@ -404,7 +406,7 @@ function layarBatch() {
     <span class="redup">${esc(r.mesin)} · Shift ${r.shift}, ${tanggalPendek(r.tanggal)} · ${esc(r.operator)}</span>
     <div class="angka" style="margin-bottom:0"><div><small>Hasil (${esc(r.satuan)})</small><b>${r.total == null ? '-' : angka(r.total)}</b></div><div><small>Reject (Pcs)</small><b>${angka(r.reject)}</b></div><div><small>Reproses (Kg)</small><b>${angka(r.reproses)}</b></div></div>
     ${r.menit != null ? `<p class="redup" style="margin-top:8px">Waktu kerja ${Math.floor(r.menit / 60)} jam ${r.menit % 60} menit</p>` : ''}
-    ${r.selisih > BATAS_SELISIH ? `<div class="catatan" style="margin-bottom:0">Selisih dengan total per jam ${String(r.selisih).replace('.', ',')}%${r.catatan_selisih ? ': ' + esc(r.catatan_selisih) : ''}</div>` : ''}</div>`).join('')}
+    ${r.selisih > BATAS_SELISIH ? `<div class="catatan" style="margin-bottom:0">Selisih dengan catatan per jam ${String(r.selisih).replace('.', ',')}%${r.catatan_selisih ? ': ' + esc(r.catatan_selisih) : ''}</div>` : ''}</div>`).join('')}
     <button class="tombol bahaya" style="margin-top:20px" data-aksi="tutup-batch">Tutup batch ini</button>`;
 }
 function tutupBatch() {
