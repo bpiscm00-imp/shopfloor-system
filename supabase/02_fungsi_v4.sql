@@ -1,6 +1,6 @@
 -- =====================================================================
 -- SHOPFLOOR V4 - TAHAP 1: FUNGSI
--- Jalankan setelah 01_skema_v4.sql. Aman dijalankan ulang.
+-- Jalankan setelah 01_skema_v4.sql dan 05_release_qc.sql. Aman dijalankan ulang.
 --
 -- Browser hanya bisa memanggil empat fungsi: v4_masuk, v4_master, v4_data,
 -- dan v4_kirim. Ketiga fungsi terakhir wajib menyertakan token login.
@@ -86,7 +86,7 @@ begin
     r := jsonb_build_object(
       'sesi', (select coalesce(jsonb_agg(jsonb_build_object(
           'id',s.id,'tanggal',s.tanggal_produksi,'shift',s.shift,'mesin_id',s.mesin_id,'item_id',s.item_id,'item_nama',i.nama,
-          'no_batch',s.no_batch,'status',s.status,'mulai',s.mulai,'selesai',s.selesai,'tutup',b.status='CLOSED',
+          'no_batch',s.no_batch,'ruahan_no',s.ruahan_no,'ruahan_mutu',s.ruahan_mutu,'status',s.status,'mulai',s.mulai,'selesai',s.selesai,'tutup',b.status='CLOSED',
           'log',(select coalesce(jsonb_agg(jsonb_build_object('id',l.id,'waktu',l.waktu,'status',l.status,'output',l.output,'alasan',l.alasan) order by l.waktu),'[]')
                  from public.p_log_jam l where l.sesi_id=s.id and not l.dihapus),
           'pakai',(select coalesce(jsonb_agg(jsonb_build_object('id',p.id,'item_id',p.item_id,'no_batch',p.no_batch) order by p.waktu),'[]')
@@ -100,9 +100,15 @@ begin
         from public.b_batch b join public.m_item i on i.id=b.item_id
         where i.jenis in ('palette','komponen') and b.proses_asal in ('Press','Filling') and b.status='AKTIF'
           and b.dibuat_pada > now() - interval '90 days'
-          and exists (select 1 from public.p_sesi s where s.batch_id=b.id and s.status<>'BATAL')));
+          and exists (select 1 from public.p_sesi s where s.batch_id=b.id and s.status<>'BATAL')),
+      'ruahan', (select coalesce(jsonb_agg(jsonb_build_object('no_batch',x.no_batch,'nama',x.nama,'status',x.status_mutu,'tujuan',x.tujuan) order by x.dibuat_pada desc),'[]')
+        from (select b.no_batch, i.nama, b.status_mutu, b.tujuan, b.dibuat_pada from public.b_batch b join public.m_item i on i.id=b.item_id
+          where b.proses_asal='Mixing' and b.dibuat_pada > now() - interval '180 days'
+            and exists (select 1 from public.p_sesi s where s.batch_id=b.id and s.status<>'BATAL') order by b.dibuat_pada desc limit 1500) x));
+  elsif k.peran in ('SPV_QC','MANAGER_QC') then
+    r := jsonb_build_object('ruahan', rahasia.daftar_ruahan());
   elsif k.peran = 'QC' then
-    r := jsonb_build_object(
+    r := jsonb_build_object('ruahan', rahasia.daftar_ruahan(),
       'sesi', (select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'mesin_id',s.mesin_id,'item_id',s.item_id,'item_nama',i.nama,'no_batch',s.no_batch,
             'status',s.status,'mulai',s.mulai,'shift',s.shift,'operator',o.nama) order by s.mulai desc),'[]')
         from public.p_sesi s join public.m_karyawan o on o.id=s.operator_id join public.m_item i on i.id=s.item_id join public.b_batch b on b.id=s.batch_id
@@ -114,6 +120,7 @@ begin
     r := jsonb_build_object('batch', (select coalesce(jsonb_agg(to_jsonb(x) order by x.mulai desc),'[]') from (
         select s.no_batch, min(s.mulai) mulai,
           count(*) filter (where s.status='BERJALAN') berjalan, count(*) filter (where s.status='HASIL_BELUM') hasil_belum,
+          min(b.status_mutu) filter (where b.proses_asal='Mixing' and b.status_mutu not in ('RELEASE','REJECT','BELUM DIUJI')) mutu,
           jsonb_agg(jsonb_build_object('proses',m.proses,'mesin',m.nama||' - '||m.nomor,'item',i.nama,'operator',o.nama,'tanggal',s.tanggal_produksi,
             'shift',s.shift,'status',s.status,'satuan',m.satuan,'total',h.total_output,'selisih',h.selisih_persen,'catatan_selisih',h.catatan_selisih,'menit',h.menit_bersih,
             'reject',(select coalesce(sum(q.reject_pcs),0) from public.p_qc_proses q where q.sesi_id=s.id and q.status_monitoring='AKHIR'),
@@ -188,7 +195,8 @@ end $$;
 -- Batch Kg yang dikerjakan beberapa shift tetap satu berat: dipakai hasil pekerjaan terakhir.
 create or replace function rahasia.jumlah_batch(p_batch uuid) returns void
 language sql set search_path = '' as $$
-  update public.b_batch b set jumlah = coalesce((select case when b.satuan='Kg'
+  update public.b_batch b set status_mutu = case when b.proses_asal='Mixing' then rahasia.status_ruahan(b.id) else b.status_mutu end,
+    jumlah = coalesce((select case when b.satuan='Kg'
       then (array_agg(h.total_output order by s.mulai desc) filter (where h.total_output>0))[1] else sum(h.total_output) end
     from public.p_hasil h join public.p_sesi s on s.id=h.sesi_id where s.batch_id=b.id and s.status<>'BATAL'),0) where b.id = p_batch
 $$;
@@ -217,7 +225,7 @@ create or replace function public.v4_kirim(p_token text, p_id uuid, p_aksi text,
 language plpgsql security definer set search_path = '' as $$
 declare
   k public.m_karyawan := rahasia.cek_token(p_token);
-  d jsonb := p_data; s public.p_sesi; x jsonb; v_no text; v_batch uuid; v_lama uuid; v_mulai timestamptz; v_selesai timestamptz;
+  d jsonb := p_data; s public.p_sesi; x jsonb; v_no text; v_batch uuid; v_lama uuid; v_mulai timestamptz; v_selesai timestamptz; v_ruahan text; v_mutu text;
   v_sesi uuid := (p_data->>'sesi_id')::uuid;
 begin
   if p_id is null then raise exception 'Nomor kiriman kosong.'; end if;
@@ -226,7 +234,8 @@ begin
   perform set_config('v4.aktor', k.id::text, true);
 
   -- Hak akses per peran
-  if not (case p_aksi when 'qc' then k.peran='QC' when 'tutup_batch' then k.peran='SPV' else k.peran='OPERATOR' end) then
+  if not (case when p_aksi in ('qc','uji_mulai','uji_isi','uji_ajukan') then k.peran='QC'
+      when p_aksi='uji_putus' then k.peran in ('SPV_QC','MANAGER_QC') when p_aksi='tutup_batch' then k.peran='SPV' else k.peran='OPERATOR' end) then
     raise exception 'Peran % tidak boleh melakukan ini.', k.peran;
   end if;
 
@@ -238,8 +247,12 @@ begin
       raise exception 'Tanggal produksi tidak sesuai dengan jam mulai.';
     end if;
     v_batch := rahasia.siapkan_batch(v_no, d->>'item_id', (d->>'mesin_id')::bigint);
-    insert into public.p_sesi (id, tanggal_produksi, shift, mesin_id, item_id, batch_id, no_batch, operator_id, mulai)
-    values (v_sesi, (d->>'tanggal')::date, (d->>'shift')::smallint, (d->>'mesin_id')::bigint, d->>'item_id', v_batch, v_no, k.id, v_mulai);
+    if (select proses in ('Press','Filling') from public.m_mesin where id=(d->>'mesin_id')::bigint) then
+      v_ruahan := coalesce(nullif(rahasia.rapikan_batch(d->>'ruahan_no'),''), v_no); v_mutu := rahasia.cek_ruahan(v_ruahan);
+    end if;
+    insert into public.p_sesi (id, tanggal_produksi, shift, mesin_id, item_id, batch_id, no_batch, operator_id, mulai, ruahan_no, ruahan_mutu)
+    values (v_sesi, (d->>'tanggal')::date, (d->>'shift')::smallint, (d->>'mesin_id')::bigint, d->>'item_id', v_batch, v_no, k.id, v_mulai, v_ruahan, v_mutu);
+    perform rahasia.jumlah_batch(v_batch);
     insert into public.p_log_jam (id, sesi_id, waktu, status) values ((d->>'log_id')::uuid, v_sesi, v_mulai, 'MULAI');
     for x in select * from jsonb_array_elements(coalesce(d->'pakai','[]')) loop perform rahasia.simpan_pakai(v_sesi, x); end loop;
 
@@ -290,7 +303,15 @@ begin
       raise exception 'Tanggal produksi tidak sesuai dengan jam mulai.';
     end if;
     v_batch := rahasia.siapkan_batch(v_no, d->>'item_id', (d->>'mesin_id')::bigint);
-    update public.p_sesi set no_batch=v_no, item_id=d->>'item_id', mesin_id=(d->>'mesin_id')::bigint, batch_id=v_batch,
+    if v_batch <> v_lama and exists (select 1 from public.q_uji where batch_id=v_lama) then
+      raise exception 'Ruahan ini sudah diuji QC, no batch dan varian tidak bisa diubah.';
+    end if;
+    -- Ruahan diperiksa lagi hanya bila nomornya diganti.
+    if (select proses in ('Press','Filling') from public.m_mesin where id=(d->>'mesin_id')::bigint) then
+      v_ruahan := coalesce(nullif(rahasia.rapikan_batch(d->>'ruahan_no'),''), v_no);
+      v_mutu := case when v_ruahan = s.ruahan_no then s.ruahan_mutu else rahasia.cek_ruahan(v_ruahan) end;
+    end if;
+    update public.p_sesi set ruahan_no=v_ruahan, ruahan_mutu=v_mutu, no_batch=v_no, item_id=d->>'item_id', mesin_id=(d->>'mesin_id')::bigint, batch_id=v_batch,
       shift=(d->>'shift')::smallint, tanggal_produksi=(d->>'tanggal')::date where id=s.id;
     -- Palette yang bukan isi produk baru tidak ikut terbawa.
     update public.b_pemakaian p set dihapus=true where p.sesi_id=s.id and not p.dihapus
@@ -299,6 +320,7 @@ begin
 
   when 'batal_sesi' then
     s := rahasia.sesi_milik(v_sesi, k.id);
+    if exists (select 1 from public.q_uji where batch_id=s.batch_id) then raise exception 'Ruahan ini sudah diuji QC, pekerjaan tidak bisa dibatalkan.'; end if;
     update public.p_sesi set status='BATAL' where id=s.id;
     perform rahasia.jumlah_batch(s.batch_id);
 
@@ -326,6 +348,9 @@ begin
     -- Kunci dulu supaya operator tidak menulis bersamaan.
     perform 1 from public.b_batch where no_batch=v_no and status='AKTIF' for update;
     if not found then raise exception 'Batch % tidak ditemukan atau sudah ditutup.', v_no; end if;
+    if not coalesce((d->>'paksa')::boolean, false) and exists (select 1 from public.b_batch where no_batch=v_no and proses_asal='Mixing' and status_mutu not in ('RELEASE','REJECT','BELUM DIUJI')) then
+      raise exception 'Ruahan batch % belum release QC.', v_no;
+    end if;
     if exists (select 1 from public.p_sesi where no_batch=v_no and status='BERJALAN') then
       if not coalesce((d->>'paksa')::boolean, false) then
         raise exception 'Batch % masih berjalan. Minta operator menyelesaikan dulu.', v_no;
@@ -333,6 +358,9 @@ begin
       update public.p_sesi set status='HASIL_BELUM' where no_batch=v_no and status='BERJALAN';
     end if;
     update public.b_batch set status='CLOSED', ditutup_pada=now(), ditutup_oleh=k.id where no_batch=v_no;
+
+  when 'uji_mulai', 'uji_isi', 'uji_ajukan', 'uji_putus' then
+    perform rahasia.kirim_uji(k, p_aksi, d);
 
   else raise exception 'Aksi tidak dikenal.';
   end case;
@@ -365,6 +393,9 @@ begin
   return 'PIN diganti';
 exception when unique_violation then raise exception 'PIN itu sudah dipakai. Pilih PIN lain.';
 end $$;
+
+-- Isi status mutu untuk batch Mixing yang sudah ada.
+do $$ begin perform rahasia.jumlah_batch(id) from public.b_batch where proses_asal='Mixing'; end $$;
 
 -- ---------------------------------------------------------------------
 -- HAK AKSES

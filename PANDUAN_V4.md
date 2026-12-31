@@ -28,3 +28,10 @@ Untuk mematikan V4, kosongkan lagi dua nilai itu.
 - QC hanya melihat pekerjaan yang dimulai di V4.
 - Penimbangan dan Maintenance tetap di V3 (belum ada di tahap 1).
 - Data V4 belum masuk ke dashboard.
+
+## Release QC ruahan
+- Urutan pasang di Supabase: `05_release_qc.sql`, lalu jalankan ulang `02_fungsi_v4.sql`. Setelah itu baru tayangkan form.
+- Alur: hasil akhir Mixing diisi > QC menguji Fisika, Kimia, Biologi > SPV QC > Manager QC > release.
+- Peran baru: `SPV_QC` dan `MANAGER_QC`, didaftarkan dengan `rahasia.tambah_karyawan` seperti peran lain.
+- Press dan Filling menolak ruahan yang tercatat di V4 tetapi belum release. Ruahan dari V3 tidak tercatat di V4, jadi hanya muncul peringatan.
+- Hammer dan TR tidak berubah.

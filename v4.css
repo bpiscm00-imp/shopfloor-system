@@ -34,6 +34,8 @@ textarea { min-height:76px; resize:vertical; }
 .keping { display:flex; flex-wrap:wrap; gap:8px; } .keping button { min-height:46px; padding:10px 14px; border:1px solid #b9c4ce; border-radius:10px; background:#fff; }
 .keping button.aktif { background:var(--biru); border-color:var(--biru); color:#fff; font-weight:600; }
 .catatan { padding:12px; border-radius:10px; font-size:14px; margin:12px 0; background:var(--kuning-muda); color:var(--kuning); }
+.catatan.larang { background:var(--merah-muda); color:var(--merah); }
+.kartu:disabled { color:inherit; cursor:default; } .keping button:disabled { opacity:.4; }
 .catatan.baik { background:var(--hijau-muda); color:var(--hijau); }
 .angka { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0; } .angka div { background:#fff; border:1px solid var(--garis); border-radius:10px; padding:10px; }
 .angka small { display:block; color:var(--redup); font-size:12px; } .angka b { font-size:18px; }
