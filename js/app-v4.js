@@ -231,18 +231,22 @@ function itemUntuk(proses) {
   const utama = ['Press', 'TR', 'Hammer'].includes(proses) ? ['palette', 'komponen'] : [];
   return master.item.filter(boleh).sort((a, b) => utama.includes(b.jenis) - utama.includes(a.jenis));
 }
+const sbDari = i => i.subbrand || 'Tanpa subbrand';
+// TR umumnya menggiling pigmen, jadi subbrand pigmen langsung terpilih. Masih bisa diganti.
+function sbAwal(proses) { const i = proses === 'TR' && master.item.find(x => x.jenis === 'pigmen'); return i ? sbDari(i) : null; }
 const LABEL_JENIS = { palette: 'Palette', pigmen: 'Pigmen', komponen: 'Komponen', ruahan: 'Ruahan', produk: '' };
 const urutanProses = ['Mixing', 'TR', 'Hammer', 'Press', 'Filling', 'Packing', 'Blister'];
 function mulaiBaru() { form = { ...shiftDari(new Date()), pakai: [] }; buka('mulai'); }
-function ubahSesi(s) { form = { ubah: s.id, mulaiAsli: s.mulai, proses: mesin(s.mesin_id).proses, mesin_id: s.mesin_id, item_id: s.item_id, no_batch: s.no_batch, shift: s.shift, tanggal: String(s.tanggal).slice(0, 10), pakai: [] }; buka('mulai'); }
+function ubahSesi(s) { form = { ubah: s.id, mulaiAsli: s.mulai, proses: mesin(s.mesin_id).proses, mesin_id: s.mesin_id, item_id: s.item_id, subbrand: sbDari(item(s.item_id)), no_batch: s.no_batch, shift: s.shift, tanggal: String(s.tanggal).slice(0, 10), pakai: [] }; buka('mulai'); }
 function layarMulai() {
   const ada = [...new Set(master.mesin.map(m => m.proses))].sort((a, b) => (urutanProses.indexOf(a) + 99) % 99 - (urutanProses.indexOf(b) + 99) % 99);
   const kit = form.item_id && !form.ubah && mesin(form.mesin_id).proses === 'Packing' ? isiKit(form.item_id) : [];
   $('layar').innerHTML = `<h1>${form.ubah ? 'Ubah data pekerjaan' : 'Mulai pekerjaan'}</h1>
     <div class="label">Proses</div><div class="keping">${ada.map(p => `<button data-aksi="set-proses" data-id="${esc(p)}" class="${form.proses === p ? 'aktif' : ''}">${esc(p)}</button>`).join('')}</div>
     ${form.proses ? `<div class="label">Mesin / line</div><button class="pilih ${form.mesin_id ? '' : 'kosong'}" data-aksi="pilih-mesin">${form.mesin_id ? esc(namaMesin(form.mesin_id)) : 'Pilih mesin'}</button>
-    <div class="label">${['Press', 'TR', 'Hammer'].includes(form.proses) ? 'Palette / varian <small>(palette dipilih per warna, bukan per kit)</small>' : 'Varian'}</div>
-    <button class="pilih ${form.item_id ? '' : 'kosong'}" data-aksi="pilih-item">${form.item_id ? esc(item(form.item_id).nama) : 'Pilih varian'}</button>
+    <div class="label">Subbrand</div><button class="pilih ${form.subbrand ? '' : 'kosong'}" data-aksi="pilih-subbrand">${form.subbrand ? esc(form.subbrand) : 'Pilih subbrand'}</button>
+    ${form.subbrand ? `<div class="label">${form.proses === 'TR' && form.subbrand === sbAwal('TR') ? 'Warna pigmen' : form.proses === 'Press' ? 'Palette / varian <small>(palette dipilih per warna, bukan per kit)</small>' : 'Varian'}</div>
+    <button class="pilih ${form.item_id ? '' : 'kosong'}" data-aksi="pilih-item">${form.item_id ? esc(item(form.item_id).nama) : 'Pilih varian'}</button>` : ''}
     <label for="no-batch">No batch</label><input id="no-batch" autocomplete="off" autocapitalize="characters" value="${esc(form.no_batch || '')}" placeholder="Ketik sesuai label batch">` : ''}
     ${kit.length ? `<h2>Batch palette yang dipakai</h2><p class="redup" style="margin-bottom:8px">Boleh dilengkapi nanti di tengah proses.</p>${kit.map(i => blokPalette(i, form.pakai, true)).join('')}` : ''}
     <div class="label">Shift dan tanggal produksi</div><div class="keping">${[1, 2, 3].map(n => `<button data-aksi="set-shift" data-id="${n}" class="${form.shift === n ? 'aktif' : ''}">Shift ${n}</button>`).join('')}</div>
@@ -257,7 +261,7 @@ function blokPalette(itemId, pakai, bolehUbah) {
 }
 function simpanMulai() {
   ambilFormMulai(); const no = rapiBatch(form.no_batch);
-  const kurang = !form.proses ? 'proses' : !form.mesin_id ? 'mesin' : !form.item_id ? 'varian' : !no ? 'no batch' : !form.tanggal ? 'tanggal' : '';
+  const kurang = !form.proses ? 'proses' : !form.mesin_id ? 'mesin' : !form.subbrand ? 'subbrand' : !form.item_id ? 'varian' : !no ? 'no batch' : !form.tanggal ? 'tanggal' : '';
   if (kurang) return beriTahu(`Isi ${kurang} terlebih dahulu.`);
   const acuan = form.mulaiAsli || new Date();
   if (Math.abs(new Date(form.tanggal) - new Date(wib(acuan).slice(0, 10))) > 864e5) return beriTahu('Tanggal produksi terlalu jauh dari jam mulai.');
@@ -449,10 +453,17 @@ const AKSI = {
   masuk, keluar, 'masuk-lagi': () => { akun = null; localStorage.removeItem('v4_akun'); tutupLembar(); gambar(); },
   kirim: kirimAntrean, 'lihat-gagal': lembarGagal, tutup: tutupLembar, beranda: () => buka('beranda'), 'lihat-semua': () => buka('beranda', { semua: true }),
   'muat-ulang': async () => { await muatMaster(); gambar(); }, 'mulai-baru': mulaiBaru, 'buka-sesi': id => buka('sesi', { id }), 'kembali-sesi': id => buka('sesi', { id }),
-  'set-proses': id => { ambilFormMulai(); if (form.proses !== id) { form.proses = id; form.mesin_id = null; if (form.item_id && !itemUntuk(id).some(i => i.id === form.item_id)) { form.item_id = null; form.pakai = []; } } gambar(); },
+  'set-proses': id => { ambilFormMulai(); if (form.proses !== id) { form.proses = id; form.mesin_id = null; if (form.item_id && !itemUntuk(id).some(i => i.id === form.item_id)) { form.item_id = null; form.pakai = []; } if (!form.item_id) form.subbrand = sbAwal(id); } gambar(); },
   'set-shift': id => { ambilFormMulai(); form.shift = Number(id); gambar(); },
   'pilih-mesin': () => { ambilFormMulai(); cariDaftar('Pilih mesin', master.mesin.filter(m => m.proses === form.proses).map(m => ({ id: m.id, nama: `${m.nama} - ${m.nomor}` })), id => { form.mesin_id = Number(id); tutupLembar(); gambar(); }); },
-  'pilih-item': () => { ambilFormMulai(); cariDaftar('Pilih varian', itemUntuk(form.proses).map(i => ({ id: i.id, nama: i.nama, ket: [LABEL_JENIS[i.jenis], i.subbrand].filter(Boolean).join(' · ') })), id => { if (form.item_id !== id) form.pakai = []; form.item_id = id; tutupLembar(); gambar(); }); },
+  'pilih-subbrand': () => {
+    ambilFormMulai(); const jumlah = new Map(); itemUntuk(form.proses).forEach(i => jumlah.set(sbDari(i), (jumlah.get(sbDari(i)) || 0) + 1));
+    cariDaftar('Pilih subbrand', [...jumlah].sort((a, b) => a[0].localeCompare(b[0])).map(([n, j]) => ({ id: n, nama: n, ket: j + ' varian' })), n => {
+      if (form.subbrand !== n) { const isi = itemUntuk(form.proses).filter(i => sbDari(i) === n); form.subbrand = n; form.item_id = isi.length === 1 ? isi[0].id : null; form.pakai = []; }
+      tutupLembar(); gambar();
+    });
+  },
+  'pilih-item': () => { ambilFormMulai(); cariDaftar('Pilih varian', itemUntuk(form.proses).filter(i => sbDari(i) === form.subbrand).map(i => ({ id: i.id, nama: i.nama, ket: LABEL_JENIS[i.jenis] })), id => { if (form.item_id !== id) form.pakai = []; form.item_id = id; tutupLembar(); gambar(); }); },
   'pilih-hasil': id => pencarian.selesai(id), 'pakai-manual': () => pencarian.selesai($('cari').value), 'simpan-mulai': simpanMulai, 'tambah-palette': tambahPalette,
   'hapus-palette': id => { if (tampilan.nama === 'sesi') { if (!confirm('Hapus batch palette ini?')) return; catat('hapus_pakai', { id, sesi_id: tampilan.id }); } else { ambilFormMulai(); form.pakai = form.pakai.filter(p => p.id !== id); } gambar(); },
   'isi-log': id => lembarLog(id), 'ubah-log': id => { const l = cariSesi(tampilan.id).log.find(x => x.id === id); lembarLog(l.status, l); }, 'simpan-log': (id, el) => simpanLog(id, el.dataset.log),
